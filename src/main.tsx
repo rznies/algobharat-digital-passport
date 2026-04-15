@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import './polyfills'
 import { AppRoot } from './AppRoot'
 import './styles.css'
 
