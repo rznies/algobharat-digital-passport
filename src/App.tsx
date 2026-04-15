@@ -6,6 +6,11 @@ import {
   type IssuePassportResult
 } from './passport/issuer'
 import {
+  createPassportVerifier,
+  type VerifyPassportInput,
+  type VerifyPassportResult
+} from './passport/verifier'
+import {
   validatePassportForm,
   type PassportFormValues,
   type PassportValidationResult
@@ -19,6 +24,7 @@ type AppProps = {
   walletClient: WalletClient
   algorandClient: AlgorandClient
   issuePassport?: (input: IssuePassportInput) => Promise<IssuePassportResult>
+  verifyPassport?: (input: VerifyPassportInput) => Promise<VerifyPassportResult>
 }
 
 const EMPTY_PASSPORT_FORM: PassportFormValues = {
@@ -31,7 +37,7 @@ const EMPTY_PASSPORT_FORM: PassportFormValues = {
 
 type PassportValidationErrors = Partial<Record<keyof PassportFormValues, string>>
 
-export function App({ walletClient, algorandClient, issuePassport }: AppProps) {
+export function App({ walletClient, algorandClient, issuePassport, verifyPassport }: AppProps) {
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [passportForm, setPassportForm] = useState<PassportFormValues>(EMPTY_PASSPORT_FORM)
@@ -40,11 +46,21 @@ export function App({ walletClient, algorandClient, issuePassport }: AppProps) {
   const [issuanceError, setIssuanceError] = useState<string | null>(null)
   const [issuedTxId, setIssuedTxId] = useState<string | null>(null)
   const [issuedPayloadHash, setIssuedPayloadHash] = useState<string | null>(null)
+  const [verificationTxId, setVerificationTxId] = useState('')
+  const [verificationOwnerAddress, setVerificationOwnerAddress] = useState('')
+  const [verificationState, setVerificationState] = useState<'idle' | 'pending' | 'done' | 'error'>('idle')
+  const [verificationResult, setVerificationResult] = useState<VerifyPassportResult | null>(null)
+  const [verificationError, setVerificationError] = useState<string | null>(null)
   const unsubscribeDisconnectRef = useRef<WalletUnsubscribe | undefined>(undefined)
 
   const issuePassportHandler = useMemo(
     () => issuePassport ?? createPassportIssuer({ walletClient, algorandClient }),
     [issuePassport, walletClient, algorandClient]
+  )
+
+  const verifyPassportHandler = useMemo(
+    () => verifyPassport ?? createPassportVerifier({ algorandClient }),
+    [verifyPassport, algorandClient]
   )
 
   const attachDisconnectHandler = () => {
@@ -160,6 +176,45 @@ export function App({ walletClient, algorandClient, issuePassport }: AppProps) {
     }
   }
 
+  const handleVerifyPassport = async (event: FormEvent) => {
+    event.preventDefault()
+
+    const validation: PassportValidationResult = validatePassportForm(passportForm)
+    setPassportErrors(validation.errors)
+    if (!validation.isValid) return
+
+    if (!verificationTxId.trim()) {
+      setVerificationState('error')
+      setVerificationError('Transaction ID is required for verification')
+      return
+    }
+
+    if (!verificationOwnerAddress.trim()) {
+      setVerificationState('error')
+      setVerificationError('Expected owner address is required for verification')
+      return
+    }
+
+    try {
+      setVerificationState('pending')
+      setVerificationError(null)
+      setVerificationResult(null)
+
+      const result = await verifyPassportHandler({
+        txId: verificationTxId.trim(),
+        expectedOwnerAddress: verificationOwnerAddress.trim(),
+        payload: passportForm
+      })
+
+      setVerificationResult(result)
+      setVerificationState('done')
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Failed to verify passport'
+      setVerificationState('error')
+      setVerificationError(message)
+    }
+  }
+
   return (
     <main className="shell">
       <section className="hero">
@@ -272,6 +327,50 @@ export function App({ walletClient, algorandClient, issuePassport }: AppProps) {
             </>
           )}
           {issuanceState === 'error' && issuanceError && <div className="error">{issuanceError}</div>}
+        </div>
+      </section>
+
+      <section className="card passport" aria-label="passport verification section">
+        <h2>Verify Passport Integrity + Ownership</h2>
+        <form className="passport-form" onSubmit={handleVerifyPassport} noValidate>
+          <label>
+            Transaction ID
+            <input
+              type="text"
+              value={verificationTxId}
+              onChange={(event) => setVerificationTxId(event.target.value)}
+            />
+          </label>
+
+          <label>
+            Expected owner address
+            <input
+              type="text"
+              value={verificationOwnerAddress}
+              onChange={(event) => setVerificationOwnerAddress(event.target.value)}
+            />
+          </label>
+
+          <button className="primary" type="submit" disabled={verificationState === 'pending'}>
+            {verificationState === 'pending' ? 'Verifying...' : 'Verify Passport'}
+          </button>
+        </form>
+
+        <div className="meta">
+          {verificationState === 'pending' && <div>Verifying transaction and payload integrity...</div>}
+          {verificationResult && (
+            <>
+              <div className={verificationResult.isValid ? 'ok-text' : 'error'}>{verificationResult.status}</div>
+              <div>
+                <strong>Reason code:</strong> <span className="mono">{verificationResult.reasonCode}</span>
+              </div>
+              <div>
+                <strong>Machine-readable output:</strong>{' '}
+                <span className="mono">{JSON.stringify(verificationResult)}</span>
+              </div>
+            </>
+          )}
+          {verificationState === 'error' && verificationError && <div className="error">{verificationError}</div>}
         </div>
       </section>
     </main>

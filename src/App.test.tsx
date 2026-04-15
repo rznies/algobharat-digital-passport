@@ -32,6 +32,7 @@ const createAlgorandMock = (overrides?: Partial<AlgorandClient>): AlgorandClient
     }),
     sendRawTransaction: async () => 'MOCK_TX_ID',
     waitForConfirmation: async () => undefined,
+    getPendingTransaction: async () => null,
     ...overrides
   }
 }
@@ -250,5 +251,74 @@ describe('Slice 2 - Issue Passport On-Chain', () => {
     await user.click(screen.getByRole('button', { name: /issue passport/i }))
 
     await screen.findByText(/transaction rejected/i)
+  })
+})
+
+describe('Slice 3 - Verify Passport Integrity + Ownership', () => {
+  it('submits txId + payload and shows VALID with reason code', async () => {
+    const user = userEvent.setup()
+    const verifyPassport = vi.fn().mockResolvedValue({
+      status: 'VALID',
+      reasonCode: 'OK',
+      isValid: true
+    })
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_VERIFY_1'] })}
+        algorandClient={createAlgorandMock()}
+        verifyPassport={verifyPassport}
+      />
+    )
+
+    await screen.findByText('ADDR_VERIFY_1')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+
+    await user.type(screen.getByLabelText(/transaction id/i), 'TX_VERIFY_1')
+    await user.type(screen.getByLabelText(/expected owner address/i), 'ADDR_VERIFY_1')
+
+    await user.click(screen.getByRole('button', { name: /verify passport/i }))
+
+    await screen.findByText('VALID')
+    expect(screen.getByText('OK')).toBeInTheDocument()
+    expect(verifyPassport).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows deterministic INVALID decision and reason code', async () => {
+    const user = userEvent.setup()
+    const verifyPassport = vi.fn().mockResolvedValue({
+      status: 'INVALID',
+      reasonCode: 'HASH_MISMATCH',
+      isValid: false
+    })
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_VERIFY_2'] })}
+        algorandClient={createAlgorandMock()}
+        verifyPassport={verifyPassport}
+      />
+    )
+
+    await screen.findByText('ADDR_VERIFY_2')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+
+    await user.type(screen.getByLabelText(/transaction id/i), 'TX_VERIFY_2')
+    await user.type(screen.getByLabelText(/expected owner address/i), 'ADDR_VERIFY_2')
+
+    await user.click(screen.getByRole('button', { name: /verify passport/i }))
+
+    await screen.findByText('INVALID')
+    expect(screen.getByText('HASH_MISMATCH')).toBeInTheDocument()
   })
 })

@@ -50,7 +50,8 @@ describe('passport issuer', () => {
     const algorandClient: AlgorandClient = {
       getSuggestedParams,
       sendRawTransaction,
-      waitForConfirmation
+      waitForConfirmation,
+      getPendingTransaction: async () => null
     }
 
     const issuePassport = createPassportIssuer({ walletClient, algorandClient })
@@ -95,7 +96,8 @@ describe('passport issuer', () => {
       algorandClient: {
         getSuggestedParams,
         sendRawTransaction,
-        waitForConfirmation
+        waitForConfirmation,
+        getPendingTransaction: async () => null
       }
     })
 
