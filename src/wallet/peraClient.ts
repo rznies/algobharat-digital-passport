@@ -1,5 +1,10 @@
 import { PeraWalletConnect } from '@perawallet/connect'
-import type { WalletClient, WalletDisconnectHandler, WalletUnsubscribe } from './types'
+import type {
+  WalletClient,
+  WalletDisconnectHandler,
+  WalletSignerTransaction,
+  WalletUnsubscribe
+} from './types'
 
 const TESTNET_CHAIN_ID = 416002
 
@@ -22,6 +27,13 @@ class PeraWalletClient implements WalletClient {
 
   async disconnect(): Promise<void | undefined> {
     return this.connector.disconnect()
+  }
+
+  async signTransaction(
+    txGroups: WalletSignerTransaction[][],
+    signerAddress?: string
+  ): Promise<Uint8Array[]> {
+    return this.connector.signTransaction(txGroups, signerAddress)
   }
 
   onDisconnect(handler: WalletDisconnectHandler): WalletUnsubscribe {

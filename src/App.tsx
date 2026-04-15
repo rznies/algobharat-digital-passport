@@ -1,4 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import type { AlgorandClient } from './algorand/types'
+import {
+  createPassportIssuer,
+  type IssuePassportInput,
+  type IssuePassportResult
+} from './passport/issuer'
+import {
+  validatePassportForm,
+  type PassportFormValues,
+  type PassportValidationResult
+} from './passport/canonical'
 import type { WalletClient, WalletUnsubscribe } from './wallet/types'
 
 const NETWORK_LABEL = 'Algorand TestNet'
@@ -6,12 +17,35 @@ const MODAL_CLOSED_ERROR_TYPE = 'CONNECT_MODAL_CLOSED'
 
 type AppProps = {
   walletClient: WalletClient
+  algorandClient: AlgorandClient
+  issuePassport?: (input: IssuePassportInput) => Promise<IssuePassportResult>
 }
 
-export function App({ walletClient }: AppProps) {
+const EMPTY_PASSPORT_FORM: PassportFormValues = {
+  fullName: '',
+  passportNumber: '',
+  dateOfBirth: '',
+  nationality: '',
+  expiryDate: ''
+}
+
+type PassportValidationErrors = Partial<Record<keyof PassportFormValues, string>>
+
+export function App({ walletClient, algorandClient, issuePassport }: AppProps) {
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [passportForm, setPassportForm] = useState<PassportFormValues>(EMPTY_PASSPORT_FORM)
+  const [passportErrors, setPassportErrors] = useState<PassportValidationErrors>({})
+  const [issuanceState, setIssuanceState] = useState<'idle' | 'pending' | 'confirmed' | 'error'>('idle')
+  const [issuanceError, setIssuanceError] = useState<string | null>(null)
+  const [issuedTxId, setIssuedTxId] = useState<string | null>(null)
+  const [issuedPayloadHash, setIssuedPayloadHash] = useState<string | null>(null)
   const unsubscribeDisconnectRef = useRef<WalletUnsubscribe | undefined>(undefined)
+
+  const issuePassportHandler = useMemo(
+    () => issuePassport ?? createPassportIssuer({ walletClient, algorandClient }),
+    [issuePassport, walletClient, algorandClient]
+  )
 
   const attachDisconnectHandler = () => {
     if (unsubscribeDisconnectRef.current) return
@@ -51,6 +85,21 @@ export function App({ walletClient }: AppProps) {
 
   const isConnected = useMemo(() => Boolean(accountAddress), [accountAddress])
 
+  const handlePassportFieldChange = (field: keyof PassportFormValues, value: string) => {
+    setPassportForm((current) => ({
+      ...current,
+      [field]: value
+    }))
+
+    if (passportErrors[field]) {
+      setPassportErrors((current) => {
+        const next = { ...current }
+        delete next[field]
+        return next
+      })
+    }
+  }
+
   const handleDisconnect = async () => {
     try {
       setErrorMessage(null)
@@ -74,6 +123,40 @@ export function App({ walletClient }: AppProps) {
 
       const message = error instanceof Error ? error.message : 'Failed to connect wallet'
       setErrorMessage(message)
+    }
+  }
+
+  const handleIssuePassport = async (event: FormEvent) => {
+    event.preventDefault()
+
+    const validation: PassportValidationResult = validatePassportForm(passportForm)
+    setPassportErrors(validation.errors)
+    if (!validation.isValid) return
+
+    if (!accountAddress) {
+      setIssuanceState('error')
+      setIssuanceError('Connect wallet to issue passport')
+      return
+    }
+
+    try {
+      setIssuanceState('pending')
+      setIssuanceError(null)
+      setIssuedTxId(null)
+      setIssuedPayloadHash(null)
+
+      const result = await issuePassportHandler({
+        accountAddress,
+        passport: passportForm
+      })
+
+      setIssuedTxId(result.txId)
+      setIssuedPayloadHash(result.payloadHash)
+      setIssuanceState('confirmed')
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Failed to issue passport'
+      setIssuanceState('error')
+      setIssuanceError(message)
     }
   }
 
@@ -110,6 +193,85 @@ export function App({ walletClient }: AppProps) {
             </div>
           )}
           {errorMessage && <div className="error">{errorMessage}</div>}
+        </div>
+      </section>
+
+      <section className="card passport" aria-label="passport issuance section">
+        <h2>Issue Passport On-Chain</h2>
+        <form className="passport-form" onSubmit={handleIssuePassport} noValidate>
+          <label>
+            Full name
+            <input
+              type="text"
+              value={passportForm.fullName}
+              onChange={(event) => handlePassportFieldChange('fullName', event.target.value)}
+            />
+            {passportErrors.fullName && <span className="error">{passportErrors.fullName}</span>}
+          </label>
+
+          <label>
+            Passport number
+            <input
+              type="text"
+              value={passportForm.passportNumber}
+              onChange={(event) => handlePassportFieldChange('passportNumber', event.target.value)}
+            />
+            {passportErrors.passportNumber && <span className="error">{passportErrors.passportNumber}</span>}
+          </label>
+
+          <label>
+            Date of birth
+            <input
+              type="date"
+              value={passportForm.dateOfBirth}
+              onChange={(event) => handlePassportFieldChange('dateOfBirth', event.target.value)}
+            />
+            {passportErrors.dateOfBirth && <span className="error">{passportErrors.dateOfBirth}</span>}
+          </label>
+
+          <label>
+            Nationality
+            <input
+              type="text"
+              value={passportForm.nationality}
+              onChange={(event) => handlePassportFieldChange('nationality', event.target.value)}
+            />
+            {passportErrors.nationality && <span className="error">{passportErrors.nationality}</span>}
+          </label>
+
+          <label>
+            Expiry date
+            <input
+              type="date"
+              value={passportForm.expiryDate}
+              onChange={(event) => handlePassportFieldChange('expiryDate', event.target.value)}
+            />
+            {passportErrors.expiryDate && <span className="error">{passportErrors.expiryDate}</span>}
+          </label>
+
+          <button className="primary" type="submit" disabled={issuanceState === 'pending'}>
+            {issuanceState === 'pending' ? 'Issuing...' : 'Issue Passport'}
+          </button>
+        </form>
+
+        <div className="meta">
+          {issuanceState === 'pending' && <div>Issuing passport on TestNet...</div>}
+          {issuanceState === 'confirmed' && (
+            <>
+              <div className="ok-text">Passport issued on-chain.</div>
+              {issuedTxId && (
+                <div>
+                  <strong>Transaction ID:</strong> <span className="mono">{issuedTxId}</span>
+                </div>
+              )}
+              {issuedPayloadHash && (
+                <div>
+                  <strong>Payload hash:</strong> <span className="mono">{issuedPayloadHash}</span>
+                </div>
+              )}
+            </>
+          )}
+          {issuanceState === 'error' && issuanceError && <div className="error">{issuanceError}</div>}
         </div>
       </section>
     </main>

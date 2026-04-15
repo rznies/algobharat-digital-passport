@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
+import type { AlgorandClient } from './algorand/types'
 import type { WalletClient } from './wallet/types'
 
 afterEach(() => {
@@ -15,13 +16,29 @@ const createWalletMock = (overrides?: Partial<WalletClient>): WalletClient => {
     reconnectSession: async () => [],
     disconnect: async () => undefined,
     onDisconnect: () => () => undefined,
+    signTransaction: async () => [],
+    ...overrides
+  }
+}
+
+const createAlgorandMock = (overrides?: Partial<AlgorandClient>): AlgorandClient => {
+  return {
+    getSuggestedParams: async () => ({
+      fee: 1000,
+      minFee: 1000,
+      firstValid: 1,
+      lastValid: 1000,
+      genesisHash: new Uint8Array(32)
+    }),
+    sendRawTransaction: async () => 'MOCK_TX_ID',
+    waitForConfirmation: async () => undefined,
     ...overrides
   }
 }
 
 describe('Slice 1 - Wallet + TestNet readiness', () => {
   it('shows TestNet network badge', () => {
-    render(<App walletClient={createWalletMock()} />)
+    render(<App walletClient={createWalletMock()} algorandClient={createAlgorandMock()} />)
     expect(screen.getByText(/network: algorand testnet/i)).toBeInTheDocument()
   })
 
@@ -31,6 +48,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
         walletClient={createWalletMock({
           reconnectSession: async () => ['TEST_ACCOUNT_1']
         })}
+        algorandClient={createAlgorandMock()}
       />
     )
 
@@ -45,7 +63,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       connect: async () => ['TEST_ACCOUNT_2']
     })
 
-    render(<App walletClient={wallet} />)
+    render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
 
     await user.click(screen.getByRole('button', { name: /connect wallet/i }))
 
@@ -66,7 +84,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       }
     })
 
-    render(<App walletClient={wallet} />)
+    render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
 
     await user.click(screen.getByRole('button', { name: /connect wallet/i }))
     await screen.findByText(/wallet unavailable/i)
@@ -81,7 +99,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       }
     })
 
-    render(<App walletClient={wallet} />)
+    render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
 
     await screen.findByText('TEST_ACCOUNT_3')
     await user.click(screen.getByRole('button', { name: /disconnect/i }))
@@ -103,12 +121,12 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       connect: async () => ['TEST_ACCOUNT_B']
     })
 
-    const firstMount = render(<App walletClient={wallet} />)
+    const firstMount = render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
     await screen.findByText('TEST_ACCOUNT_A')
 
     firstMount.unmount()
 
-    const secondMount = render(<App walletClient={wallet} />)
+    const secondMount = render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
     expect(await screen.findByRole('button', { name: /connect wallet/i })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /connect wallet/i }))
@@ -116,7 +134,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
 
     secondMount.unmount()
 
-    render(<App walletClient={wallet} />)
+    render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
     await screen.findByText('TEST_ACCOUNT_B')
     expect(reconnectSession).toHaveBeenCalledTimes(3)
   })
@@ -135,7 +153,7 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       }
     })
 
-    render(<App walletClient={wallet} />)
+    render(<App walletClient={wallet} algorandClient={createAlgorandMock()} />)
 
     await user.click(screen.getByRole('button', { name: /connect wallet/i }))
     await screen.findByText('TEST_ACCOUNT_4')
@@ -146,5 +164,91 @@ describe('Slice 1 - Wallet + TestNet readiness', () => {
       expect(screen.queryByText('TEST_ACCOUNT_4')).not.toBeInTheDocument()
       expect(screen.getByText(/wallet disconnected/i)).toBeInTheDocument()
     })
+  })
+})
+
+describe('Slice 2 - Issue Passport On-Chain', () => {
+  it('validates required form fields before submission', async () => {
+    const user = userEvent.setup()
+    const issuePassport = vi.fn().mockResolvedValue({
+      txId: 'TX_VALID',
+      payloadHash: 'a'.repeat(64)
+    })
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_1'] })}
+        algorandClient={createAlgorandMock()}
+        issuePassport={issuePassport}
+      />
+    )
+
+    await screen.findByText('ADDR_1')
+    await user.click(screen.getByRole('button', { name: /issue passport/i }))
+
+    expect(screen.getByText(/full name is required/i)).toBeInTheDocument()
+    expect(screen.getByText(/passport number is required/i)).toBeInTheDocument()
+    expect(issuePassport).not.toHaveBeenCalled()
+  })
+
+  it('shows pending and confirmed states with txId after issuance', async () => {
+    const user = userEvent.setup()
+    let resolveIssue: ((value: { txId: string; payloadHash: string }) => void) | undefined
+    const issuePassport = vi.fn().mockImplementation(
+      () =>
+        new Promise<{ txId: string; payloadHash: string }>((resolve) => {
+          resolveIssue = resolve
+        })
+    )
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_2'] })}
+        algorandClient={createAlgorandMock()}
+        issuePassport={issuePassport}
+      />
+    )
+
+    await screen.findByText('ADDR_2')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+
+    await user.click(screen.getByRole('button', { name: /issue passport/i }))
+
+    expect(screen.getByRole('button', { name: /issuing/i })).toBeDisabled()
+
+    resolveIssue?.({ txId: 'TX_SLICE2_1', payloadHash: 'b'.repeat(64) })
+
+    await screen.findByText(/passport issued on-chain/i)
+    expect(screen.getByText('TX_SLICE2_1')).toBeInTheDocument()
+  })
+
+  it('shows readable issuance failure when transaction submission fails', async () => {
+    const user = userEvent.setup()
+    const issuePassport = vi.fn().mockRejectedValue(new Error('Transaction rejected'))
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_3'] })}
+        algorandClient={createAlgorandMock()}
+        issuePassport={issuePassport}
+      />
+    )
+
+    await screen.findByText('ADDR_3')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+
+    await user.click(screen.getByRole('button', { name: /issue passport/i }))
+
+    await screen.findByText(/transaction rejected/i)
   })
 })

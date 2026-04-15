@@ -29,6 +29,7 @@
   "homepage": "https://github.com/rznies/algobharat-digital-passport#readme",
   "dependencies": {
     "@perawallet/connect": "^1.5.2",
+    "algosdk": "^3.5.2",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
