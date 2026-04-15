@@ -1,76 +1,90 @@
-# Digital Passport for AI Agents
+# Digital Passport
 
-Digital Passport is a hackathon MVP that gives AI agents a verifiable identity anchor on Algorand.
+Digital Passport provides verifiable identity proof for agents and automations on Algorand TestNet.
 
-This repository focuses on one complete end-to-end flow:
+It lets you:
+- connect a wallet as the owner identity,
+- create a canonical passport payload,
+- anchor the payload hash on-chain,
+- verify integrity and ownership from transaction evidence.
 
-1. Connect wallet
-2. Issue an agent passport (canonical payload + hash)
-3. Anchor proof on Algorand TestNet
-4. Verify the anchored passport integrity and ownership
+## What it solves
 
-## Why this exists
+When an agent performs actions, other systems need to answer:
+- Who owns this agent?
+- Was this identity payload tampered with?
+- Can the proof be independently verified on-chain?
 
-Autonomous agents need identity, provenance, and accountability. This project demonstrates a practical trust layer that developers can plug into agentic systems.
+This app provides a deterministic proof flow for those checks.
 
-## Scope
+## Core use cases
 
-- Single-feature MVP for AlgoBharat submission
-- Full-stack, one-user flow
-- Blockchain-backed proof path from click to transaction confirmation
+- Agent onboarding with wallet-bound identity proof
+- Provenance checks before allowing sensitive actions
+- Compliance/audit trails with on-chain verification evidence
+- Portable machine-readable verification output for backend policy engines
 
-## Project planning
+## How it works
 
-- Product Requirements Document: `PRD.md`
+1. User fills passport fields.
+2. App canonicalizes payload and computes SHA-256 hash.
+3. User signs a zero-value Algorand transaction containing anchor metadata in the note.
+4. App confirms transaction, then returns `txId` and `payloadHash`.
+5. Verifier recomputes hash from payload, fetches tx, and validates:
+   - transaction exists and is confirmed,
+   - sender matches expected owner address,
+   - anchored hash matches recomputed hash.
+6. Result is returned as deterministic `VALID` or `INVALID` with reason code.
 
-## Setup
-
-1. Install dependencies:
+## Run locally
 
 ```bash
 npm install
-```
-
-2. Start the app locally:
-
-```bash
 npm run dev
 ```
 
-3. Open the Vite URL shown in terminal (usually `http://localhost:5173`).
+Open the local URL shown by Vite (usually `http://localhost:5173`).
+
+## Run in production
+
+Live app: `https://algobharat.vercel.app`
+
+## How to use
+
+1. Click `Connect Wallet` and approve in Pera Wallet.
+2. Complete all passport fields.
+3. Click `Issue Passport`.
+4. Copy `Transaction ID` and `Payload hash` from the success state.
+5. In verification section, provide:
+   - `Transaction ID`
+   - `Expected owner address`
+   - same passport payload fields
+6. Click `Verify Passport` and review status, reason code, and JSON result.
+
+## Verification outcomes
+
+- `VALID` + `OK`: proof is consistent and owner-bound.
+- `INVALID` with explicit reason code, including:
+  - `TX_NOT_FOUND`
+  - `TX_NOT_CONFIRMED`
+  - `TX_POOL_ERROR`
+  - `OWNER_MISMATCH`
+  - `INVALID_ANCHOR_NOTE`
+  - `HASH_MISMATCH`
 
 ## Quality checks
 
-- Lint:
-
 ```bash
 npm run lint
-```
-
-- Tests:
-
-```bash
 npm run test
-```
-
-- Typecheck + production build:
-
-```bash
 npm run build
 ```
 
-## 3-5 minute demo flow for judges
+## Project structure
 
-1. Click `Connect Wallet` and confirm Pera connection on Algorand TestNet.
-2. Fill passport fields and click `Issue Passport`.
-3. Show `Passport issued on-chain`, then copy `Transaction ID` and `Payload hash` using the copy buttons.
-4. Paste `Transaction ID` and owner address in verification section, then click `Verify Passport`.
-5. Show deterministic output (`VALID/INVALID`, reason code, and machine-readable JSON).
-6. If network/wallet call fails, show retry actions (`Retry Connect`, `Retry Issuance`, `Retry Verification`) and continue demo.
-
-## Architecture summary
-
-- `src/passport/canonical.ts`: deterministic payload canonicalization and SHA-256 hash generation.
-- `src/passport/issuer.ts`: issuance flow, note anchor construction, signing, send, and confirmation.
-- `src/passport/verifier.ts`: confirmation/sender/hash checks with deterministic reason codes.
-- `src/App.tsx`: user flow orchestration, UX states, retries, and copyable evidence.
+- `src/passport/canonical.ts`: canonicalization, validation, hashing
+- `src/passport/issuer.ts`: transaction assembly/sign/send/confirm
+- `src/passport/verifier.ts`: deterministic verification engine
+- `src/App.tsx`: end-to-end UX flow, retry states, copyable evidence
+- `src/algorand/client.ts`: Algorand network client adapter
+- `src/wallet/peraClient.ts`: Pera wallet adapter
