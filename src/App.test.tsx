@@ -7,6 +7,7 @@ import type { WalletClient } from './wallet/types'
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
 const createWalletMock = (overrides?: Partial<WalletClient>): WalletClient => {
@@ -320,5 +321,86 @@ describe('Slice 3 - Verify Passport Integrity + Ownership', () => {
 
     await screen.findByText('INVALID')
     expect(screen.getByText('HASH_MISMATCH')).toBeInTheDocument()
+  })
+})
+
+describe('Slice 4 - Demo Polish, Tests, and Submission Pack', () => {
+  it('allows copying tx evidence after successful issuance', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        writeText
+      }
+    })
+
+    const issuePassport = vi.fn().mockResolvedValue({
+      txId: 'TX_COPY_1',
+      payloadHash: 'c'.repeat(64)
+    })
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_COPY_1'] })}
+        algorandClient={createAlgorandMock()}
+        issuePassport={issuePassport}
+      />
+    )
+
+    await screen.findByText('ADDR_COPY_1')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+
+    await user.click(screen.getByRole('button', { name: /issue passport/i }))
+
+    await screen.findByText(/passport issued on-chain/i)
+
+    const copyButtons = screen.getAllByRole('button', { name: /^copy$/i })
+    await user.click(copyButtons[0])
+
+    expect(writeText).toHaveBeenCalledWith('TX_COPY_1')
+    await screen.findByText(/tx id: copied/i)
+  })
+
+  it('shows retry for failed verification and succeeds on retry', async () => {
+    const user = userEvent.setup()
+    const verifyPassport = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Temporarily unavailable'))
+      .mockResolvedValueOnce({
+        status: 'VALID',
+        reasonCode: 'OK',
+        isValid: true
+      })
+
+    render(
+      <App
+        walletClient={createWalletMock({ reconnectSession: async () => ['ADDR_RETRY_1'] })}
+        algorandClient={createAlgorandMock()}
+        verifyPassport={verifyPassport}
+      />
+    )
+
+    await screen.findByText('ADDR_RETRY_1')
+
+    await user.type(screen.getByLabelText(/full name/i), 'Aarav Singh')
+    await user.type(screen.getByLabelText(/passport number/i), 'P1234567')
+    await user.type(screen.getByLabelText(/date of birth/i), '1994-02-10')
+    await user.type(screen.getByLabelText(/nationality/i), 'Indian')
+    await user.type(screen.getByLabelText(/expiry date/i), '2034-02-10')
+    await user.type(screen.getByLabelText(/transaction id/i), 'TX_RETRY_1')
+    await user.type(screen.getByLabelText(/expected owner address/i), 'ADDR_RETRY_1')
+
+    await user.click(screen.getByRole('button', { name: /verify passport/i }))
+    await screen.findByText(/temporarily unavailable/i)
+
+    await user.click(screen.getByRole('button', { name: /retry verification/i }))
+    await screen.findByText('VALID')
+
+    expect(verifyPassport).toHaveBeenCalledTimes(2)
   })
 })

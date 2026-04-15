@@ -22,3 +22,55 @@ Autonomous agents need identity, provenance, and accountability. This project de
 ## Project planning
 
 - Product Requirements Document: `PRD.md`
+
+## Setup
+
+1. Install dependencies:
+
+```bash
+npm install
+```
+
+2. Start the app locally:
+
+```bash
+npm run dev
+```
+
+3. Open the Vite URL shown in terminal (usually `http://localhost:5173`).
+
+## Quality checks
+
+- Lint:
+
+```bash
+npm run lint
+```
+
+- Tests:
+
+```bash
+npm run test
+```
+
+- Typecheck + production build:
+
+```bash
+npm run build
+```
+
+## 3-5 minute demo flow for judges
+
+1. Click `Connect Wallet` and confirm Pera connection on Algorand TestNet.
+2. Fill passport fields and click `Issue Passport`.
+3. Show `Passport issued on-chain`, then copy `Transaction ID` and `Payload hash` using the copy buttons.
+4. Paste `Transaction ID` and owner address in verification section, then click `Verify Passport`.
+5. Show deterministic output (`VALID/INVALID`, reason code, and machine-readable JSON).
+6. If network/wallet call fails, show retry actions (`Retry Connect`, `Retry Issuance`, `Retry Verification`) and continue demo.
+
+## Architecture summary
+
+- `src/passport/canonical.ts`: deterministic payload canonicalization and SHA-256 hash generation.
+- `src/passport/issuer.ts`: issuance flow, note anchor construction, signing, send, and confirmation.
+- `src/passport/verifier.ts`: confirmation/sender/hash checks with deterministic reason codes.
+- `src/App.tsx`: user flow orchestration, UX states, retries, and copyable evidence.

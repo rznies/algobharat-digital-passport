@@ -37,6 +37,18 @@ const EMPTY_PASSPORT_FORM: PassportFormValues = {
 
 type PassportValidationErrors = Partial<Record<keyof PassportFormValues, string>>
 
+type CopyStatus = {
+  txId: string | null
+  payloadHash: string | null
+  verification: string | null
+}
+
+const EMPTY_COPY_STATUS: CopyStatus = {
+  txId: null,
+  payloadHash: null,
+  verification: null
+}
+
 export function App({ walletClient, algorandClient, issuePassport, verifyPassport }: AppProps) {
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -51,6 +63,7 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
   const [verificationState, setVerificationState] = useState<'idle' | 'pending' | 'done' | 'error'>('idle')
   const [verificationResult, setVerificationResult] = useState<VerifyPassportResult | null>(null)
   const [verificationError, setVerificationError] = useState<string | null>(null)
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>(EMPTY_COPY_STATUS)
   const unsubscribeDisconnectRef = useRef<WalletUnsubscribe | undefined>(undefined)
 
   const issuePassportHandler = useMemo(
@@ -142,9 +155,30 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
     }
   }
 
-  const handleIssuePassport = async (event: FormEvent) => {
-    event.preventDefault()
+  const copyEvidence = async (key: keyof CopyStatus, text: string) => {
+    if (!globalThis.navigator?.clipboard) {
+      setCopyStatus((current) => ({
+        ...current,
+        [key]: 'Clipboard unavailable in this browser'
+      }))
+      return
+    }
 
+    try {
+      await globalThis.navigator.clipboard.writeText(text)
+      setCopyStatus((current) => ({
+        ...current,
+        [key]: 'Copied'
+      }))
+    } catch {
+      setCopyStatus((current) => ({
+        ...current,
+        [key]: 'Failed to copy'
+      }))
+    }
+  }
+
+  const runIssuePassport = async () => {
     const validation: PassportValidationResult = validatePassportForm(passportForm)
     setPassportErrors(validation.errors)
     if (!validation.isValid) return
@@ -160,6 +194,7 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
       setIssuanceError(null)
       setIssuedTxId(null)
       setIssuedPayloadHash(null)
+      setCopyStatus((current) => ({ ...current, txId: null, payloadHash: null }))
 
       const result = await issuePassportHandler({
         accountAddress,
@@ -176,9 +211,7 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
     }
   }
 
-  const handleVerifyPassport = async (event: FormEvent) => {
-    event.preventDefault()
-
+  const runVerifyPassport = async () => {
     const validation: PassportValidationResult = validatePassportForm(passportForm)
     setPassportErrors(validation.errors)
     if (!validation.isValid) return
@@ -199,6 +232,7 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
       setVerificationState('pending')
       setVerificationError(null)
       setVerificationResult(null)
+      setCopyStatus((current) => ({ ...current, verification: null }))
 
       const result = await verifyPassportHandler({
         txId: verificationTxId.trim(),
@@ -213,6 +247,16 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
       setVerificationState('error')
       setVerificationError(message)
     }
+  }
+
+  const handleIssuePassport = async (event: FormEvent) => {
+    event.preventDefault()
+    await runIssuePassport()
+  }
+
+  const handleVerifyPassport = async (event: FormEvent) => {
+    event.preventDefault()
+    await runVerifyPassport()
   }
 
   return (
@@ -248,6 +292,11 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
             </div>
           )}
           {errorMessage && <div className="error">{errorMessage}</div>}
+          {errorMessage && !isConnected && (
+            <button className="secondary" onClick={handleConnect}>
+              Retry Connect
+            </button>
+          )}
         </div>
       </section>
 
@@ -315,18 +364,41 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
             <>
               <div className="ok-text">Passport issued on-chain.</div>
               {issuedTxId && (
-                <div>
+                <div className="evidence-row">
                   <strong>Transaction ID:</strong> <span className="mono">{issuedTxId}</span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void copyEvidence('txId', issuedTxId)}
+                  >
+                    Copy
+                  </button>
                 </div>
               )}
               {issuedPayloadHash && (
-                <div>
+                <div className="evidence-row">
                   <strong>Payload hash:</strong> <span className="mono">{issuedPayloadHash}</span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void copyEvidence('payloadHash', issuedPayloadHash)}
+                  >
+                    Copy
+                  </button>
                 </div>
               )}
+              {copyStatus.txId && <div className="meta-note">Tx ID: {copyStatus.txId}</div>}
+              {copyStatus.payloadHash && <div className="meta-note">Payload hash: {copyStatus.payloadHash}</div>}
             </>
           )}
-          {issuanceState === 'error' && issuanceError && <div className="error">{issuanceError}</div>}
+          {issuanceState === 'error' && issuanceError && (
+            <div className="retry-block">
+              <div className="error">{issuanceError}</div>
+              <button type="button" className="secondary" onClick={() => void runIssuePassport()}>
+                Retry Issuance
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -368,9 +440,24 @@ export function App({ walletClient, algorandClient, issuePassport, verifyPasspor
                 <strong>Machine-readable output:</strong>{' '}
                 <span className="mono">{JSON.stringify(verificationResult)}</span>
               </div>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void copyEvidence('verification', JSON.stringify(verificationResult))}
+              >
+                Copy Verification JSON
+              </button>
+              {copyStatus.verification && <div className="meta-note">Verification: {copyStatus.verification}</div>}
             </>
           )}
-          {verificationState === 'error' && verificationError && <div className="error">{verificationError}</div>}
+          {verificationState === 'error' && verificationError && (
+            <div className="retry-block">
+              <div className="error">{verificationError}</div>
+              <button type="button" className="secondary" onClick={() => void runVerifyPassport()}>
+                Retry Verification
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </main>
